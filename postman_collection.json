@@ -1,0 +1,400 @@
+{
+  "info": {
+    "_postman_id": "a9e6d421-4f81-4b71-9b6e-82f567bca901",
+    "name": "Multi-Tenant Messaging Platform API",
+    "description": "Comprehensive Postman collection to test the Multi-Tenant Messaging Platform REST API, including messages, conversation cursor pagination, tenant isolation, carrier webhooks, state machine transitions, and idempotency.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "tenantId",
+      "value": "tenant-acme",
+      "type": "string"
+    },
+    {
+      "key": "tenantOther",
+      "value": "tenant-competitor",
+      "type": "string"
+    },
+    {
+      "key": "conversationId",
+      "value": "conv-demo-101",
+      "type": "string"
+    },
+    {
+      "key": "messageId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "nextCursor",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Health Check",
+      "item": [
+        {
+          "name": "GET Service Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["health"]
+            },
+            "description": "Checks service uptime and PostgreSQL connectivity. Verifies that credentials and secrets are not exposed."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Messages",
+      "item": [
+        {
+          "name": "POST Create Message",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.id) {",
+                  "    pm.collectionVariables.set('messageId', res.id);",
+                  "    console.log('Saved messageId to collection variable:', res.id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tenantId\": \"{{tenantId}}\",\n  \"conversationId\": \"{{conversationId}}\",\n  \"to\": \"+14155552671\",\n  \"text\": \"Hello, this is a test message generated via Postman!\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/messages",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "messages"]
+            },
+            "description": "Creates a new message in QUEUED state. Automatically sets the `messageId` collection variable for subsequent requests."
+          },
+          "response": []
+        },
+        {
+          "name": "POST Create Message - Validation Error (Invalid Phone)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tenantId\": \"{{tenantId}}\",\n  \"conversationId\": \"{{conversationId}}\",\n  \"to\": \"invalid-phone-string\",\n  \"text\": \"This should fail validation with 400.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/messages",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "messages"]
+            },
+            "description": "Tests validation: invalid phone number returns 400 Bad Request with field error details."
+          },
+          "response": []
+        },
+        {
+          "name": "GET Message by ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-tenant-id",
+                "value": "{{tenantId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/messages/{{messageId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "messages", "{{messageId}}"]
+            },
+            "description": "Retrieves the full message record, status, timestamps, and history of applied webhook events."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Conversations & Cursor Pagination",
+      "item": [
+        {
+          "name": "GET Conversation Messages (Page 1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.pagination && res.pagination.nextCursor) {",
+                  "    pm.collectionVariables.set('nextCursor', res.pagination.nextCursor);",
+                  "    console.log('Saved nextCursor for pagination:', res.pagination.nextCursor);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-tenant-id",
+                "value": "{{tenantId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/conversations/{{conversationId}}/messages?limit=2",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "conversations", "{{conversationId}}", "messages"],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "2"
+                }
+              ]
+            },
+            "description": "Retrieves conversation messages in stable chronological order. Automatically sets `nextCursor` if `hasMore` is true."
+          },
+          "response": []
+        },
+        {
+          "name": "GET Conversation Messages (Page 2 via Cursor)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-tenant-id",
+                "value": "{{tenantId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/conversations/{{conversationId}}/messages?limit=2&cursor={{nextCursor}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "conversations", "{{conversationId}}", "messages"],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "2"
+                },
+                {
+                  "key": "cursor",
+                  "value": "{{nextCursor}}"
+                }
+              ]
+            },
+            "description": "Fetches the next batch of messages using the opaque cursor from Page 1."
+          },
+          "response": []
+        },
+        {
+          "name": "GET Conversation - Missing Tenant Header (Expect 400)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/conversations/{{conversationId}}/messages",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "conversations", "{{conversationId}}", "messages"]
+            },
+            "description": "Verifies that omitting the `x-tenant-id` header returns a clean 400 Bad Request error."
+          },
+          "response": []
+        },
+        {
+          "name": "GET Conversation - Tenant Isolation Violation (Expect 403)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-tenant-id",
+                "value": "{{tenantOther}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/conversations/{{conversationId}}/messages",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "conversations", "{{conversationId}}", "messages"]
+            },
+            "description": "Tests tenant isolation: Tenant Other attempts to read Tenant Acme's conversation. Expects 403 Forbidden."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "4. Webhooks & State Machine",
+      "item": [
+        {
+          "name": "POST Webhook - Transition QUEUED -> SENT",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"evt-pm-sent-{{$guid}}\",\n  \"messageId\": \"{{messageId}}\",\n  \"status\": \"SENT\",\n  \"occurredAt\": \"{{$isoTimestamp}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/provider",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "webhooks", "provider"]
+            },
+            "description": "Transitions the target message from QUEUED to SENT."
+          },
+          "response": []
+        },
+        {
+          "name": "POST Webhook - Idempotency Test (Duplicate Event ID)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"evt-fixed-idempotent-key-001\",\n  \"messageId\": \"{{messageId}}\",\n  \"status\": \"DELIVERED\",\n  \"occurredAt\": \"{{$isoTimestamp}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/provider",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "webhooks", "provider"]
+            },
+            "description": "Run this request twice! The 1st invocation processes the event (QUEUED/SENT -> DELIVERED). The 2nd invocation returns `status: IDEMPOTENT_IGNORED` without creating a duplicate record."
+          },
+          "response": []
+        },
+        {
+          "name": "POST Webhook - Transition DELIVERED -> READ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"evt-pm-read-{{$guid}}\",\n  \"messageId\": \"{{messageId}}\",\n  \"status\": \"READ\",\n  \"occurredAt\": \"{{$isoTimestamp}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/provider",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "webhooks", "provider"]
+            },
+            "description": "Transitions the message from DELIVERED to READ."
+          },
+          "response": []
+        },
+        {
+          "name": "POST Webhook - Out-of-Order Backwards Transition (Expect 409 Conflict)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"evt-pm-late-sent-{{$guid}}\",\n  \"messageId\": \"{{messageId}}\",\n  \"status\": \"SENT\",\n  \"occurredAt\": \"{{$isoTimestamp}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/provider",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "webhooks", "provider"]
+            },
+            "description": "Simulates an out-of-order event: a late SENT event arrives after the message is already marked READ. Must be rejected with 409 Conflict."
+          },
+          "response": []
+        },
+        {
+          "name": "POST Webhook - Unknown Message ID (Expect 404)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"evt-pm-unknown-{{$guid}}\",\n  \"messageId\": \"00000000-0000-0000-0000-000000000000\",\n  \"status\": \"SENT\",\n  \"occurredAt\": \"{{$isoTimestamp}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/provider",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "webhooks", "provider"]
+            },
+            "description": "Sends a webhook event for a non-existent message ID. Returns 404 Not Found (accompanied by DLQ documentation in the code)."
+          },
+          "response": []
+        },
+        {
+          "name": "POST Webhook - Transition to FAILED",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"evt-pm-failed-{{$guid}}\",\n  \"messageId\": \"{{messageId}}\",\n  \"status\": \"FAILED\",\n  \"occurredAt\": \"{{$isoTimestamp}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/webhooks/provider",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "webhooks", "provider"]
+            },
+            "description": "Transitions the message into terminal status FAILED (allowed from any prior non-terminal status)."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
